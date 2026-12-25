@@ -1,5 +1,7 @@
 # Clean GitHub copy
 
+[![Tests](https://github.com/bmartey/clean-github-copy/actions/workflows/tests.yml/badge.svg)](https://github.com/bmartey/clean-github-copy/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/bmartey/clean-github-copy/badge)](https://scorecard.dev/viewer/?uri=github.com/bmartey/clean-github-copy)
+
 Turn a private project into a **general copy that anyone can use**, with your personal details taken out, before you make it public.
 
 Projects built for yourself or at work are full of things that only make sense on your computer or would be wrong to share: your name and employer, your folder paths, server names and addresses, internal settings, sometimes a password. This tool makes a separate copy with all of that replaced by general settings and placeholders, so that when you make it public:
@@ -308,6 +310,20 @@ python -I test_gh_copy.py
 ```
 
 The tests run in a temporary folder with a pretend GitHub and a pretend scanner, so they need only Python and Git. One more test runs the real gitleaks scanner if gitleaks, or Docker with its image, is there, and is skipped otherwise. They cover leaving secrets out, uploads off by default, review on new files, pictures and settings, refusing public and foreign repositories, every kind of private detail (without printing it), hand edits, Gitea places, `--from co`, the order settings are read in, the signed-in account as owner, the private-words starter file, local settings files never being shared, and missing tools explained.
+
+## Related tools
+
+- **Use it with an AI agent:** [Agent Skills](https://github.com/bmartey/agent-skills) has a `clean-github-copy` skill for this tool. In Claude Code: `/plugin marketplace add bmartey/agent-skills`, then `/plugin install agent-skills@agent-skills`.
+
+More small open tools by the same author:
+
+- [AI Memory Starter Kit](https://github.com/bmartey/ai-memory-starter-kit): a memory for your AI coding assistant that lasts between chats
+- [External Security Check](https://github.com/bmartey/external-security-check): a read-only outside check of a live website
+- [Local Release Pipeline](https://github.com/bmartey/local-release-pipeline): CI, staging and release for small web apps, from your own computer
+- [Secure App Starter](https://github.com/bmartey/secure-app-starter): security standards, an app checklist and passkey sign-in
+- [Agent Skills](https://github.com/bmartey/agent-skills): skills that let an AI coding agent run these tools for you
+- [SSL Converter](https://github.com/bmartey/ssl-converter): convert certificates and keys between formats
+- [Domain Search](https://github.com/bmartey/domain-search): find your hostnames and watch their certificates and uptime
 
 ## Contributing and security
 
