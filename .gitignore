@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+private-words.txt
+settings.json
+state.json
+.env

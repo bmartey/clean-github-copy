@@ -1,0 +1,32 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.14"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Secret scanner image (Linux only; the real-scanner test is skipped elsewhere)
+        if: runner.os == 'Linux'
+        run: docker pull zricethezav/gitleaks:v8.30.1
+      - run: python -I -m py_compile gh_copy.py test_gh_copy.py
+      - run: python -I test_gh_copy.py
+      - name: init and list in a temporary folder
+        run: |
+          set -e
+          t=$(mktemp -d)
+          GH_COPY_HOME="$t" python -I gh_copy.py init demo --from "$t" | grep -q "Uploads are off"
+          GH_COPY_HOME="$t" python -I gh_copy.py list | grep -q "demo: from"
+          python -I gh_copy.py --help > /dev/null

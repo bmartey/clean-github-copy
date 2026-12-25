@@ -1,0 +1,21 @@
+{
+  "from": "/path/to/myapp",
+  "repo": "myapp",
+  "description": "A small app that does one thing well.",
+  "include": ["app.py", "requirements.txt", "templates/*", "static/*", "tests/*", "Dockerfile"],
+  "exclude": ["static/uploads/*", "*.local.py"],
+  "replace": [
+    {"find": "Contoso Ltd", "with": "Example Ltd"},
+    {"find": "https://intranet-01.contoso.example", "with": "https://app.example.com"},
+    {"find": "ADMIN_EMAIL = \"jane@contoso.example\"", "with": "ADMIN_EMAIL = os.environ.get(\"ADMIN_EMAIL\", \"\")", "files": ["app.py"]}
+  ],
+  "allow": [
+    {"file": "LICENSE", "kind": "private word", "text": "Copyright (c) 2026 Jane Doe"}
+  ],
+  "test": [
+    "python -m py_compile app.py",
+    "python -m pytest -q tests"
+  ],
+  "location": "github",
+  "upload": false
+}

@@ -1,0 +1,8 @@
+# One word or phrase per line. Lines starting with # are notes.
+# Five letters or more: found anywhere. Shorter: as a word or part of a joined name (XYZ finds xyzLogo).
+# Copy this to GH_COPY_HOME/_settings/private-words.txt and put in your own.
+Jane Doe
+Contoso
+XYZ
+contoso.example
+intranet-01
