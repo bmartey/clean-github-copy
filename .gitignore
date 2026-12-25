@@ -3,4 +3,5 @@ __pycache__/
 private-words.txt
 settings.json
 state.json
+*.local.json
 .env

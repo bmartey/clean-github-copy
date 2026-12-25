@@ -1,0 +1,8 @@
+{
+  "home": "/path/to/gh-copy",
+  "owner": "your-github-account",
+  "bash": "C:/Program Files/Git/bin/bash.exe",
+  "gitleaks": "/usr/local/bin/gitleaks",
+  "release_home": "/path/to/release-pipeline-work",
+  "release_apps": "/path/to/local-release-pipeline/apps.json"
+}

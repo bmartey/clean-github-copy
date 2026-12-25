@@ -1,4 +1,5 @@
-r"""gh_copy: keep a clean, general copy of an app for GitHub (or Gitea). You run it by hand; it never runs on its own.
+r"""gh_copy: turn a private project into a clean, general copy that anyone can use, with your personal details taken
+out, checked, and uploaded only to a private repository. You run it by hand; it never runs on its own.
 
   python gh_copy.py list
   python gh_copy.py init <app> --from co|<folder> [--repo <name>]   write starter settings (uploads off)
@@ -10,9 +11,10 @@ r"""gh_copy: keep a clean, general copy of an app for GitHub (or Gitea). You run
   python gh_copy.py location-default <name>            for apps set up from now on; existing apps stay where they are
   python gh_copy.py set-location <app> <name> [--owner <account>]     also turns that app's uploads off until allowed again
 
-Settings: _github\_settings\<app>\settings.json; files in _github\_settings\<app>\files\ are laid over the copy.
+Settings: <home>/_settings/<app>/settings.json; files in <home>/_settings/<app>/files/ are laid over the copy.
+Where <home> is, and your account, come from environment variables or gh_copy.local.json (see README.md).
 Rules: "co" copies only the version last approved with CO; an app with a Docker version and another one (such as
-public_html) always uses the Docker version. The app itself is never changed. Every check must pass
+public_html) uses the Docker version ("docker_version": false in the settings turns this off). The app itself is never changed. Every check must pass
 before the clean folder changes. New files, changed pictures and changed settings wait for your review. A GitHub
 repository is always created private, a public one is refused, and nothing here can make one public. On a Gitea
 server you create the empty private repository yourself; one that anyone can open without signing in is refused.
@@ -24,18 +26,28 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-# Where the clean copies and their settings live. Set GH_COPY_HOME to choose; default: ~/gh-copy
-ROOT = Path(os.environ.get("GH_COPY_HOME") or Path.home() / "gh-copy")
-# Only for "--from co": what Local Release Pipeline last released with CO. Its work folder (RELEASE_HOME) and apps.json.
-PIPE = Path(os.environ.get("RELEASE_HOME") or Path.home() / "release-pipeline-work") / "_staging/_pipeline"
-REGISTRY = Path(os.environ.get("RELEASE_APPS") or Path.home() / "local-release-pipeline/apps.json")
-# The GitHub account to upload to. Empty: the account gh is signed in with.
-GITHUB = {"type": "github", "url": "https://github.com", "owner": os.environ.get("GH_COPY_OWNER", "")}
+HERE = Path(__file__).resolve().parent
+# Settings for this computer only, never copied anywhere: gh_copy.local.json next to this file (README: Settings).
+LOCAL_FILE = HERE / "gh_copy.local.json"
+LOCAL = json.loads(LOCAL_FILE.read_text(encoding="utf-8")) if LOCAL_FILE.exists() else {}
+
+
+def setting(env, key, default=""):
+    """An environment variable wins, then gh_copy.local.json, then the default."""
+    return os.environ.get(env) or LOCAL.get(key) or default
+
+
+ROOT = Path(setting("GH_COPY_HOME", "home", Path.home() / "gh-copy"))          # settings and clean copies
+# Only for "--from co": Local Release Pipeline's work folder and its list of apps.
+PIPE = Path(setting("RELEASE_HOME", "release_home", Path.home() / "release-pipeline-work")) / "_staging/_pipeline"
+REGISTRY = Path(setting("RELEASE_APPS", "release_apps", Path.home() / "local-release-pipeline/apps.json"))
+# The GitHub account or organisation to upload to. Empty: the account gh is signed in with.
+GITHUB = {"type": "github", "url": "https://github.com", "owner": setting("GH_COPY_OWNER", "owner")}
 GITLEAKS = "zricethezav/gitleaks:v8.30.1"
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "uploads", ".pytest_cache"}
 NEVER = [".env", ".env.*", "*.pem", "*.key", "*.crt", "*.cer", "*.pfx", "*.p12", "*.ppk", "*.kdbx", "id_rsa*", "id_ed25519*",
          "*.sqlite", "*.sqlite3", "*.sqlite-*", "*.db", "*.mdb", "*.accdb", "*.dump", "*.bak", "*.old", "*~", "*.log",
-         "*.csv", "*.xls", "*.xlsx", "*.zip", "*.gz", "*.7z", "*.pyc", "release.json", "private-words.txt"]
+         "*.csv", "*.xls", "*.xlsx", "*.zip", "*.gz", "*.7z", "*.pyc", "release.json", "private-words.txt", "*.local.json"]
 ALLOW_NAMES = {".env.example"}
 PATTERNS = {
     "email address": re.compile(r"[\w.+-]+@(?!example\.|localhost)[\w-]+\.(?!invalid\b|example\b)[\w.-]*[A-Za-z]"),
@@ -204,11 +216,18 @@ def cmd_init(a):
     guard = ROOT / ".htaccess"      # in case this folder sits under a web server: never serve it
     if not guard.exists():
         guard.write_text("Require all denied\n", encoding="utf-8")
+    words = ROOT / "_settings/private-words.txt"
+    if not words.exists():
+        words.parent.mkdir(parents=True, exist_ok=True)
+        words.write_text("# One private word or phrase per line: your name, employer, products, servers, places, people.\n"
+                         "# Five letters or more are found anywhere; shorter ones as a word or part of a joined name.\n"
+                         "# Nothing is accepted until at least one is listed. This file is never copied.\n", encoding="utf-8")
     (h / "files").mkdir(parents=True, exist_ok=True)
     save(a.app, "settings.json", {"from": a.source, "repo": a.repo or a.app.lower().replace("_", "-"), "description": "",
                                   "include": ["**/*"] if a.source == "co" else [], "exclude": [], "replace": [],
                                   "allow": [], "test": [], "location": locations()["default"], "upload": False})
-    print(f"Settings written to {h / 'settings.json'}. Location: {locations()['default']}. Uploads are off.")
+    print(f"Settings written to {h / 'settings.json'}. Location: {locations()['default']}. Uploads are off.\n"
+          f"Next: list your private words in {ROOT / '_settings' / 'private-words.txt'}, then fill in the settings.")
 
 
 # ---------------------------------------------------------------- build
@@ -246,11 +265,12 @@ def source_files(app, s):
                 rel = p.relative_to(base).as_posix()
                 if included(rel, s) and not match(rel, s["exclude"]) and not never(rel):
                     out[rel] = p.read_bytes()
-        if not any(is_dockerfile(x) for x in out):
+        if s.get("docker_version", True) and not any(is_dockerfile(x) for x in out):
             other = next((p for p in base.rglob("*") if p.is_file() and is_dockerfile(p.name) and not SKIP_DIRS & set(p.relative_to(base).parts)), None)
             if other:
                 raise Stop(f"This app has a Docker version ({other.relative_to(base).as_posix()}), but the settings leave it out. "
-                           "GH always uses the Docker version: include it, or point 'from' at that folder.")
+                           "GH always uses the Docker version: include it, point 'from' at that folder, "
+                           "or set \"docker_version\": false in the settings.")
         return out, f"folder {base}"
     reg = json.loads(REGISTRY.read_text(encoding="utf-8")) if REGISTRY.exists() else {}
     sf = PIPE / app / "state.json"
@@ -348,26 +368,39 @@ def scan(files, s, words):
 
 
 def gitleaks(folder):
-    r = run(["docker", "run", "--rm", "--network", "none", "--pull=never", "-v", f"{folder}:/src:ro", GITLEAKS,
-             "dir", "/src", "--redact", "--no-banner", "--exit-code", "9", "--report-format", "json", "--report-path", "-"], timeout=120)
-    if r.returncode == 0:
+    """gitleaks on this computer if there is one (GH_COPY_GITLEAKS, or on the path), else the pinned Docker image, offline."""
+    exe = setting("GH_COPY_GITLEAKS", "gitleaks") or shutil.which("gitleaks")
+    cmd = [exe, "dir", str(folder)] if exe else ["docker", "run", "--rm", "--network", "none", "--pull=never",
+                                                  "-v", f"{folder}:/src:ro", GITLEAKS, "dir", "/src"]
+    try:
+        r = run(cmd + ["--redact", "--no-banner", "--exit-code", "9", "--report-format", "json", "--report-path", "-"], timeout=120)
+    except OSError:
+        r = None
+    if r and r.returncode == 0:
         return []
-    if r.returncode != 9:
-        raise Stop("The secret scanner did not run (is Docker running?), so the copy was not accepted.")
+    if not r or r.returncode != 9:
+        raise Stop("The secret scanner did not run, so the copy was not accepted. Install gitleaks, or start Docker "
+                   f"and run: docker pull {GITLEAKS}")
     try:
         hits = json.loads(r.stdout[r.stdout.index("["):r.stdout.rindex("]") + 1]) or [{}]
     except ValueError:
         hits = [{}]
-    return [f"{h.get('File', '?').replace('/src/', '')}:{h.get('StartLine', '?')}: possible secret ({h.get('RuleID', '?')})" for h in hits]
+    base = str(folder).replace("\\", "/").rstrip("/") + "/"
+    name = lambda h: h.get("File", "?").replace("\\", "/").replace(base, "").replace("/src/", "")
+    return [f"{name(h)}:{h.get('StartLine', '?')}: possible secret ({h.get('RuleID', '?')})" for h in hits]
 
 
 def find_bash():
-    return next((b for b in (os.environ.get("RELEASE_BASH"), r"C:\Program Files\Git\bin\bash.exe", shutil.which("bash")) if b and Path(b).exists()), None)
+    tries = (setting("GH_COPY_BASH", "bash"), os.environ.get("RELEASE_BASH"), r"C:\Program Files\Git\bin\bash.exe", shutil.which("bash"))
+    return next((b for b in tries if b and Path(b).exists()), None)
 
 
 def app_tests(folder, s):
+    bash = find_bash()
+    if s["test"] and not bash:
+        raise Stop("Bash was not found to run the tests. Install it (on Windows, Git for Windows) or set GH_COPY_BASH.")
     for i, c in enumerate(s["test"], 1):
-        r = run([find_bash(), "-c", c], cwd=folder, timeout=600)
+        r = run([bash, "-c", c], cwd=folder, timeout=600)
         if r.returncode:
             raise Stop(f"Test {i} failed on the clean copy, so nothing was updated:\n{(r.stdout + r.stderr)[-1200:]}")
     return len(s["test"])
@@ -390,19 +423,19 @@ def untouched(app, st):
     if have != st.get("written", {}):
         diff = sorted(k for k in set(have) | set(st.get("written", {})) if have.get(k) != st.get("written", {}).get(k))
         raise Stop(f"{folder} was changed by hand ({', '.join(diff[:5])}). Move the change into the app or into "
-                   f"_settings\\{app}\\files, then put the folder back; nothing was overwritten.")
+                   f"{home(app) / 'files'}, then put the folder back; nothing was overwritten.")
     return folder
 
 
 def commit(app, st, msg):
     folder = ROOT / app
     if not (folder / ".git").exists():
-        uid = gh("api", "user", "--jq", ".id").stdout.strip()
-        if not uid.isdigit():
-            raise Stop("Could not read your GitHub account number for the private commit address. Is gh signed in?")
+        uid, who = gh("api", "user", "--jq", ".id").stdout.strip(), login()
+        if not uid.isdigit() or not who:
+            raise Stop("Could not read your GitHub account for the private commit address. Is gh signed in (gh auth login)?")
+        name = gh("api", "user", "--jq", ".name // .login").stdout.strip() or who
         git(folder, "init", "-q", "-b", "main")
-        who = login()
-        git(folder, "config", "user.name", who)
+        git(folder, "config", "user.name", name)
         git(folder, "config", "user.email", f"{uid}+{who}@users.noreply.github.com")
         git(folder, "config", "core.autocrlf", "false")
     git(folder, "add", "-A")
@@ -436,7 +469,7 @@ def ready_github(t, repo, s, known):
     elif not known:
         raise Stop(f"Not uploaded: {full} already exists and was not made by GH.")
     if v.stdout.strip() != "PRIVATE":
-        raise Stop(f"Not uploaded: {full} is not private. Uploading there would publish at once: check the copy and push it yourself.")
+        raise Stop(f"Not uploaded: {full} is not private. Uploading there would publish at once: check the commit in the clean folder and push it yourself.")
 
 
 def ready_gitea(folder, t, repo, known):
@@ -563,7 +596,7 @@ def cmd_list(_):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Clean, general GitHub copies of your apps.")
+    p = argparse.ArgumentParser(description="Clean, general copies of your projects for GitHub or Gitea, with personal details taken out.")
     sp = p.add_subparsers(dest="cmd", required=True)
     sp.add_parser("list")
     q = sp.add_parser("init"); q.add_argument("app"); q.add_argument("--from", dest="source", required=True); q.add_argument("--repo")

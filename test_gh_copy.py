@@ -1,5 +1,5 @@
 """Tests for gh_copy.py. Everything runs in a temporary folder with a pretend GitHub: python test_gh_copy.py"""
-import contextlib, hashlib, io, json, subprocess, sys, tempfile, unittest
+import contextlib, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from types import SimpleNamespace as R
 sys.dont_write_bytecode = True
@@ -9,12 +9,25 @@ import gh_copy as g
 REAL_GIT, REAL_LEAKS = g.git, g.gitleaks
 
 
+def setattr_all(keep):
+    g.ROOT, g.PIPE, g.REGISTRY, g.GITHUB, g.LOCAL = keep
+
+
+def scanner_ready():
+    if shutil.which("gitleaks"):
+        return True
+    return bool(shutil.which("docker")) and subprocess.run(["docker", "image", "inspect", g.GITLEAKS], capture_output=True).returncode == 0
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.t.cleanup)
         r = Path(self.t.name)
+        keep = g.ROOT, g.PIPE, g.REGISTRY, g.GITHUB, g.LOCAL
+        self.addCleanup(lambda: setattr_all(keep))
         g.ROOT, g.PIPE, g.REGISTRY = r / "_github", r / "pipe", r / "apps.json"
+        g.GITHUB, g.LOCAL = {**g.GITHUB, "owner": ""}, {}      # never this computer's own settings
         self.app, self.remote = r / "app", r / "remote.git"
         self.app.mkdir()
         (self.app / "main.py").write_text("print('Acme desk')\n")
@@ -274,13 +287,43 @@ class DockerFolder(Base):
         self.set(include=["main.py", "docker/*"])
         self.assertEqual(self.go("run", "demo"), 3, self.out)
 
+    def test_docker_rule_can_be_turned_off(self):
+        (self.app / "docker").mkdir(); (self.app / "docker/Dockerfile").write_text("FROM x")
+        self.set(include=["main.py"], docker_version=False)
+        self.assertEqual(self.go("run", "demo"), 3, self.out)
+        self.assertFalse(self.clean("docker/Dockerfile").exists())
 
-def _scanner_ready():
-    import shutil
-    return bool(shutil.which("docker")) and subprocess.run(["docker", "image", "inspect", g.GITLEAKS], capture_output=True).returncode == 0
+
+class General(Base):
+    def test_settings_come_from_the_environment_then_the_local_file(self):
+        g.LOCAL = {"owner": "from-file"}
+        self.assertEqual(g.setting("GH_COPY_TEST_OWNER", "owner", "default"), "from-file")
+        os.environ["GH_COPY_TEST_OWNER"] = "from-env"; self.addCleanup(os.environ.pop, "GH_COPY_TEST_OWNER", None)
+        self.assertEqual(g.setting("GH_COPY_TEST_OWNER", "owner", "default"), "from-env")
+        g.LOCAL = {}; os.environ.pop("GH_COPY_TEST_OWNER")
+        self.assertEqual(g.setting("GH_COPY_TEST_OWNER", "owner", "default"), "default")
+
+    def test_owner_is_the_signed_in_account_unless_set(self):
+        s, _ = g.load("demo")
+        self.assertIn("github.com/123/demo.git", g.target(s)["address"])
+        s["owner"] = "team"; self.assertIn("github.com/team/demo.git", g.target(s)["address"])
+
+    def test_init_starts_the_private_words_file_and_waits_for_words(self):
+        (g.ROOT / "_settings/private-words.txt").unlink()
+        self.assertEqual(self.go("init", "second", "--from", str(self.app)), 0); self.assertIn("private words", self.out)
+        self.assertIn("#", (g.ROOT / "_settings/private-words.txt").read_text())
+        self.assertEqual(self.go("run", "demo"), 1); self.assertIn("No private words", self.out)
+
+    def test_local_settings_files_are_never_shared(self):
+        (self.app / "gh_copy.local.json").write_text("{}")
+        self.go("run", "demo"); self.assertFalse(self.clean("gh_copy.local.json").exists())
+
+    def test_missing_bash_is_explained(self):
+        keep = g.find_bash; self.addCleanup(setattr, g, "find_bash", keep); g.find_bash = lambda: None
+        self.assertEqual(self.go("run", "demo"), 1); self.assertIn("Bash was not found", self.out)
 
 
-@unittest.skipUnless(_scanner_ready(), "needs Docker and the gitleaks image (docker pull zricethezav/gitleaks:v8.30.1)")
+@unittest.skipUnless(scanner_ready(), "needs gitleaks, or Docker with the gitleaks image")
 class Scanner(Base):
     def test_real_scanner_finds_a_planted_key_and_fails_closed(self):
         g.gitleaks = REAL_LEAKS
@@ -291,6 +334,8 @@ class Scanner(Base):
         self.assertNotIn(key, self.out)
         g.GITLEAKS, keep = "no-such-image:0", g.GITLEAKS
         self.addCleanup(setattr, g, "GITLEAKS", keep)
+        os.environ["GH_COPY_GITLEAKS"] = str(Path(self.t.name) / "no-such-gitleaks")
+        self.addCleanup(os.environ.pop, "GH_COPY_GITLEAKS", None)
         (self.app / "main.py").write_text("print('Acme')\n")
         self.assertEqual(self.go("run", "demo"), 1); self.assertIn("did not run", self.out)
 
