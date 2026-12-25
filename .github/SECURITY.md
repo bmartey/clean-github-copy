@@ -16,3 +16,17 @@ This is a small project looked after in spare time, so a reply may take a few da
 - Changing or deleting files in the person's own project, or outside the tool's folder
 
 A private detail that is not on your private-words list and matches no pattern is not a security problem by itself. Open a normal issue if you think a pattern should catch it.
+
+## How to report
+
+Use private vulnerability reporting: https://github.com/bmartey/clean-github-copy/security/advisories/new
+
+## What happens next
+
+- You get a reply within 7 days.
+- A confirmed vulnerability is fixed in a new release, normally within 30 days, and published as a security advisory that credits you unless you would rather not be named.
+- Please keep it private until the fix is released (coordinated disclosure).
+
+## Supported versions
+
+Only the latest release gets security fixes.
